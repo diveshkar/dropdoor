@@ -1,0 +1,189 @@
+// Trincomalee Blood Donor Portal — database schema (Neon Postgres).
+// Dates that mean "a calendar day" use @db.Date and are computed in Asia/Colombo.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum BloodGroup {
+  A_POS
+  A_NEG
+  B_POS
+  B_NEG
+  AB_POS
+  AB_NEG
+  O_POS
+  O_NEG
+}
+
+enum CoordinatorRole {
+  ADMIN
+  COORDINATOR
+}
+
+enum Urgency {
+  NORMAL
+  URGENT
+  CRITICAL
+}
+
+enum RequestStatus {
+  OPEN
+  FULFILLED
+  CANCELLED
+}
+
+enum Channel {
+  WHATSAPP
+  SMS
+  EMAIL
+}
+
+enum ResponseStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  NO_ANSWER
+}
+
+/// Trincomalee district divisions; drives the locality filter.
+model Area {
+  id        Int     @id @default(autoincrement())
+  name      String  @unique
+  sortOrder Int     @default(0) @map("sort_order")
+  donors    Donor[]
+
+  @@map("areas")
+}
+
+/// People allowed to sign in. Sign-in is invite-only: email must be listed here.
+model Coordinator {
+  id           String          @id @default(cuid())
+  name         String
+  email        String          @unique
+  /// scrypt hash. NULL until `npm run admin:create` sets it; NULL means the account cannot sign in.
+  passwordHash String?         @map("password_hash")
+  role         CoordinatorRole @default(COORDINATOR)
+  isActive     Boolean         @default(true) @map("is_active")
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  donationsRecorded DonationLog[]
+  requestsCreated   BloodRequest[]
+  auditLogs         AuditLog[]
+
+  @@map("coordinators")
+}
+
+model Donor {
+  id         String     @id @default(cuid())
+  fullName   String     @map("full_name")
+  /// E.164, Sri Lanka only: +94XXXXXXXXX (enforced by a CHECK in the migration).
+  phone      String     @unique
+  bloodGroup BloodGroup @map("blood_group")
+  areaId     Int        @map("area_id")
+  area       Area       @relation(fields: [areaId], references: [id])
+
+  dateOfBirth      DateTime  @map("date_of_birth") @db.Date
+  /// NULL = never donated (or not known).
+  lastDonationDate DateTime? @map("last_donation_date") @db.Date
+  /// NULL = eligible now. Otherwise the first day the donor may donate again.
+  eligibleFrom     DateTime? @map("eligible_from") @db.Date
+  /// The donor's own on/off switch (e.g. travelling, unwell).
+  isAvailable      Boolean   @default(true) @map("is_available")
+
+  consentGivenAt   DateTime  @map("consent_given_at")
+  consentVersion   String    @map("consent_version")
+  healthDeclaredAt DateTime  @map("health_declared_at")
+  phoneVerifiedAt  DateTime? @map("phone_verified_at")
+  /// Set when a coordinator (not the donor) recorded the last donation.
+  donationVerified Boolean   @default(false) @map("donation_verified")
+  /// Random secret in the donor's private link; lets only them view or remove their record.
+  manageToken      String    @unique @map("manage_token")
+
+  /// Donor asked to be removed. Hidden from lists and matching.
+  withdrawnAt DateTime? @map("withdrawn_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  donations DonationLog[]
+  outreach  OutreachLog[]
+
+  // Equality columns first, range column (eligible_from) last.
+  @@index([bloodGroup, isAvailable, eligibleFrom])
+  @@index([areaId])
+  @@map("donors")
+}
+
+model DonationLog {
+  id            String       @id @default(cuid())
+  donorId       String       @map("donor_id")
+  donor         Donor        @relation(fields: [donorId], references: [id], onDelete: Cascade)
+  donatedOn     DateTime     @map("donated_on") @db.Date
+  cooldownUntil DateTime     @map("cooldown_until") @db.Date
+  notes         String?
+  recordedById  String?      @map("recorded_by_id")
+  recordedBy    Coordinator? @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@index([donorId, donatedOn])
+  @@map("donation_logs")
+}
+
+model BloodRequest {
+  id                 String        @id @default(cuid())
+  bloodGroup         BloodGroup    @map("blood_group")
+  unitsNeeded        Int           @map("units_needed")
+  hospitalOrLocation String        @map("hospital_or_location")
+  urgency            Urgency       @default(NORMAL)
+  status             RequestStatus @default(OPEN)
+  neededBy           DateTime?     @map("needed_by")
+  contactName        String?       @map("contact_name")
+  contactPhone       String?       @map("contact_phone")
+  createdById        String        @map("created_by_id")
+  createdBy          Coordinator   @relation(fields: [createdById], references: [id])
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  outreach OutreachLog[]
+
+  @@index([status, bloodGroup])
+  @@map("blood_requests")
+}
+
+model OutreachLog {
+  id             String         @id @default(cuid())
+  requestId      String         @map("request_id")
+  request        BloodRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  donorId        String         @map("donor_id")
+  donor          Donor          @relation(fields: [donorId], references: [id], onDelete: Cascade)
+  channel        Channel
+  sentAt         DateTime       @default(now()) @map("sent_at")
+  responseStatus ResponseStatus @default(PENDING) @map("response_status")
+  respondedAt    DateTime?      @map("responded_at")
+  /// Random token in the donor's reply link ("I can come" / "I can't").
+  responseToken  String         @unique @default(cuid()) @map("response_token")
+
+  // One contact per donor per request.
+  @@unique([requestId, donorId])
+  @@index([donorId, sentAt])
+  @@map("outreach_logs")
+}
+
+model AuditLog {
+  id            String       @id @default(cuid())
+  coordinatorId String?      @map("coordinator_id")
+  coordinator   Coordinator? @relation(fields: [coordinatorId], references: [id], onDelete: SetNull)
+  /// e.g. VIEW_DONOR_LIST, EXPORT_CSV, RECORD_DONATION, CREATE_REQUEST
+  action        String
+  details       Json?
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("audit_logs")
+}

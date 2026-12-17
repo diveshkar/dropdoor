@@ -1,0 +1,5 @@
+[build]
+  command = "npm run build"
+
+# Migrations are NOT run during the Netlify build.
+# Run `npm run db:deploy` yourself against the Neon DIRECT_URL (see README).
