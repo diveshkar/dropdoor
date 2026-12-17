@@ -45,11 +45,12 @@ Open http://localhost:3000/api/health. It should return `{"ok":true,"database":"
 | `/me/<private token>` | The donor's own status page and the remove button (link is shown once, right after registering) |
 | `/removed` | Confirmation after removal |
 | `/admin/login` | Admin sign-in (the only way in) |
-| `/admin` | Admin dashboard: ready counts, search, filters, Record Donation |
+| `/admin` | Admin dashboard: ready counts, search, filters, Record Donation; tick donors to delete, mark available or unavailable, or line them up for a request |
 | `/admin/donors/new` | Admin adds a donor by hand |
+| `/admin/donors/[id]` | Admin edits or deletes a donor; correcting the last donation date undoes a wrong record |
 | `/admin/requests` | Admin: all blood requests, open first |
 | `/admin/requests/new` | Admin: create a blood request |
-| `/admin/requests/[id]` | Admin: matching donors, WhatsApp buttons, replies, close the request |
+| `/admin/requests/[id]` | Admin: matching donors, send to one or several (one tap each), replies, record a donation, close the request |
 | `/admin/export` | Admin: donor list as CSV (uses the dashboard filters; logged) |
 | `/r/[token]` | A donor’s private reply page ("Yes, I can come" / "No"), reached from the WhatsApp message |
 | `/api/health` | Database check |

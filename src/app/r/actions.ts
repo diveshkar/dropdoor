@@ -5,7 +5,8 @@ import { getDb } from "@/lib/db";
 
 /** A donor answers from their private reply link. They may change their answer while the request is open. */
 export async function respond(token: string, answer: "ACCEPTED" | "DECLINED"): Promise<void> {
-  if (token.length < 20) return;
+  // Server Actions can be called with anything, so check the answer as well as the token.
+  if (token.length < 20 || (answer !== "ACCEPTED" && answer !== "DECLINED")) return;
   const db = getDb();
 
   const log = await db.outreachLog.findUnique({

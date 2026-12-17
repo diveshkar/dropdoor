@@ -1,9 +1,16 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useActionState } from "react";
 import { signIn } from "@/app/admin/actions";
 
+/** A fresh form on every new visit, so a typed password is never left behind after signing out. */
 export function LoginForm() {
+  const { bfcacheId } = useRouter();
+  return <Fields key={bfcacheId} />;
+}
+
+function Fields() {
   const [state, formAction, pending] = useActionState(signIn, {});
 
   return (

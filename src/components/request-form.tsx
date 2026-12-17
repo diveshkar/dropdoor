@@ -1,48 +1,74 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { createRequest } from "@/app/admin/request-actions";
 import { BLOOD_GROUPS } from "@/lib/blood-groups";
-import { initialRequestState, URGENCIES, type RequestField, type RequestFormState } from "@/lib/requests";
+import { buildMessage } from "@/lib/outreach";
+import {
+  colomboLocalToDate,
+  initialRequestState,
+  URGENCIES,
+  type RequestField,
+  type RequestFormState,
+  type RequestValues,
+} from "@/lib/requests";
 
-export function RequestForm() {
+type Props = { ready: Record<string, number> };
+
+/** A fresh form on every new visit: pages stay alive after you leave them. */
+export function RequestForm(props: Props) {
+  const { bfcacheId } = useRouter();
+  return <Fields key={bfcacheId} {...props} />;
+}
+
+/** What is needed, where and when, then the message donors will get. Each group shows how many are ready. */
+function Fields({ ready }: Props) {
   const [state, formAction, pending] = useActionState(createRequest, initialRequestState);
   const formRef = useRef<HTMLFormElement>(null);
   const { values } = state;
 
-  // A message disappears as soon as the person edits that field (until the next submit).
-  const [cleared, setCleared] = useState<{ for: RequestFormState; fields: string[] }>({ for: state, fields: [] });
-  const clearedFields = cleared.for === state ? cleared.fields : [];
-  const errors = Object.fromEntries(
-    Object.entries(state.errors).filter(([field]) => !clearedFields.includes(field)),
-  ) as RequestFormState["errors"];
+  // What has been typed since the last answer: drives the preview, and hides a field's error once it is edited.
+  const [edits, setEdits] = useState<{ for: RequestFormState; values: RequestValues }>({ for: state, values: {} });
+  const typed = edits.for === state ? edits.values : {};
+  const draft = { unitsNeeded: "1", urgency: "NORMAL", ...values, ...typed };
 
   useEffect(() => {
-    if (Object.keys(errors).length === 0 && !state.formError) return;
-    formRef.current
-      ?.querySelector<HTMLElement>('[aria-invalid="true"], .chips[data-invalid="true"] input')
-      ?.focus();
-  }, [state, errors]);
+    if (Object.keys(state.errors).length === 0 && !state.formError) return;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], .chips[data-invalid="true"] input')?.focus();
+  }, [state]);
 
-  const err = (f: RequestField) => errors[f];
+  const err = (f: RequestField) => (f in typed ? undefined : state.errors[f]);
   const describedBy = (f: RequestField, hint?: boolean) =>
     [hint ? `${f}-hint` : null, err(f) ? `${f}-error` : null].filter(Boolean).join(" ") || undefined;
+
+  const group = BLOOD_GROUPS.find((g) => g.value === draft.bloodGroup);
+  const preview = buildMessage({
+    firstName: "Kumar",
+    groupLabel: group?.label ?? "…",
+    units: Number(draft.unitsNeeded) || 1,
+    location: draft.hospitalOrLocation?.trim() || "…",
+    urgency: URGENCIES.find((u) => u.value === draft.urgency)?.value ?? "NORMAL",
+    neededBy: draft.neededBy ? colomboLocalToDate(draft.neededBy) : null,
+    link: "(their private reply link)",
+  });
 
   return (
     <form
       ref={formRef}
       action={formAction}
       noValidate
-      className="flex flex-col gap-9"
+      className="sheet"
       onChange={(e) => {
-        const name = (e.target as Element).getAttribute("name");
-        if (name) setCleared((c) => ({ for: state, fields: [...(c.for === state ? c.fields : []), name] }));
+        const t = e.target as unknown as HTMLInputElement;
+        if (t.name) setEdits((d) => ({ for: state, values: { ...(d.for === state ? d.values : {}), [t.name]: t.value } }));
       }}
     >
-      <Section title="Blood needed">
+      <section>
+        <h2 className="sheet-title">Blood needed</h2>
         <fieldset className="flex flex-col gap-2.5" aria-describedby={describedBy("bloodGroup")}>
-          <legend className="label mb-2.5">Blood group</legend>
-          <div className="chips grid grid-cols-4 gap-2.5" data-invalid={err("bloodGroup") ? "true" : undefined}>
+          <legend className="label mb-2.5">Blood group, with donors ready now</legend>
+          <div className="chips chips-count grid grid-cols-4 gap-2.5" data-invalid={err("bloodGroup") ? "true" : undefined}>
             {BLOOD_GROUPS.map((g) => (
               <label key={g.value} className="chip">
                 <input
@@ -50,9 +76,12 @@ export function RequestForm() {
                   name="bloodGroup"
                   value={g.value}
                   defaultChecked={values.bloodGroup === g.value}
-                  aria-label={g.label.replace("−", " negative").replace("+", " positive")}
+                  aria-label={`${g.label.replace("−", " negative").replace("+", " positive")}, ${ready[g.value] ?? 0} ready`}
                 />
-                <span aria-hidden="true">{g.label}</span>
+                <span aria-hidden="true">
+                  {g.label}
+                  <small>{ready[g.value] ?? 0} ready</small>
+                </span>
               </label>
             ))}
           </div>
@@ -61,27 +90,30 @@ export function RequestForm() {
               {err("bloodGroup")}
             </p>
           )}
+          {group && !ready[group.value] && (
+            <p role="status" className="rounded-xl bg-[var(--wait-bg)] px-4 py-3 text-sm font-semibold text-[var(--wait-ink)]">
+              No ready donors in this group. Call the blood bank as well.
+            </p>
+          )}
         </fieldset>
+        <Field id="unitsNeeded" label="Units needed" hint="One donor gives one unit." error={err("unitsNeeded")}>
+          <input
+            id="unitsNeeded"
+            name="unitsNeeded"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={20}
+            defaultValue={values.unitsNeeded ?? "1"}
+            aria-invalid={err("unitsNeeded") ? true : undefined}
+            aria-describedby={describedBy("unitsNeeded", true)}
+            className="input"
+          />
+        </Field>
+      </section>
 
-        <div className="sm:max-w-[calc(50%-0.625rem)]">
-          <Field id="unitsNeeded" label="Units needed" hint="One donor gives one unit." error={err("unitsNeeded")}>
-            <input
-              id="unitsNeeded"
-              name="unitsNeeded"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={20}
-              defaultValue={values.unitsNeeded ?? "1"}
-              aria-invalid={err("unitsNeeded") ? true : undefined}
-              aria-describedby={describedBy("unitsNeeded", true)}
-              className="input"
-            />
-          </Field>
-        </div>
-      </Section>
-
-      <Section title="Where and when">
+      <section>
+        <h2 className="sheet-title">Where and when</h2>
         <Field id="hospitalOrLocation" label="Hospital or place" error={err("hospitalOrLocation")}>
           <input
             id="hospitalOrLocation"
@@ -95,18 +127,12 @@ export function RequestForm() {
             className="input"
           />
         </Field>
-
         <fieldset className="flex flex-col gap-2.5" aria-describedby={describedBy("urgency", true)}>
           <legend className="label mb-2.5">How urgent?</legend>
           <div className="chips grid grid-cols-3 gap-2.5" data-invalid={err("urgency") ? "true" : undefined}>
             {URGENCIES.map((u) => (
               <label key={u.value} className="chip chip-text">
-                <input
-                  type="radio"
-                  name="urgency"
-                  value={u.value}
-                  defaultChecked={(values.urgency ?? "NORMAL") === u.value}
-                />
+                <input type="radio" name="urgency" value={u.value} defaultChecked={(values.urgency ?? "NORMAL") === u.value} />
                 <span>{u.label}</span>
               </label>
             ))}
@@ -120,31 +146,29 @@ export function RequestForm() {
             </p>
           )}
         </fieldset>
-
-        <div className="sm:max-w-[calc(50%-0.625rem)]">
-          <Field
+        <Field
+          id="neededBy"
+          label="Needed by"
+          note="optional"
+          hint="Sri Lanka time. Leave empty if there is no deadline."
+          error={err("neededBy")}
+        >
+          <input
             id="neededBy"
-            label="Needed by"
-            note="optional"
-            hint="Sri Lanka time. Leave empty if there is no deadline."
-            error={err("neededBy")}
-          >
-            <input
-              id="neededBy"
-              name="neededBy"
-              type="datetime-local"
-              defaultValue={values.neededBy}
-              aria-invalid={err("neededBy") ? true : undefined}
-              aria-describedby={describedBy("neededBy", true)}
-              className="input"
-            />
-          </Field>
-        </div>
-      </Section>
+            name="neededBy"
+            type="datetime-local"
+            defaultValue={values.neededBy}
+            aria-invalid={err("neededBy") ? true : undefined}
+            aria-describedby={describedBy("neededBy", true)}
+            className="input"
+          />
+        </Field>
+      </section>
 
-      <Section title="Who donors should ask for" note="optional">
-        <div className="grid items-start gap-5 sm:grid-cols-2">
-          <Field id="contactName" label="Name" error={err("contactName")}>
+      <section className="bg-paper/50">
+        <h2 className="sheet-title">Who donors ask for</h2>
+        <div className="grid items-start gap-3 sm:grid-cols-2">
+          <Field id="contactName" label="Name" note="optional" error={err("contactName")}>
             <input
               id="contactName"
               name="contactName"
@@ -156,7 +180,7 @@ export function RequestForm() {
               className="input"
             />
           </Field>
-          <Field id="contactPhone" label="Phone number" error={err("contactPhone")}>
+          <Field id="contactPhone" label="Phone" note="optional" error={err("contactPhone")}>
             <input
               id="contactPhone"
               name="contactPhone"
@@ -171,31 +195,25 @@ export function RequestForm() {
           </Field>
         </div>
         <p className="hint -mt-2">A donor sees this only after they say they can come.</p>
-      </Section>
-
-      <div className="flex flex-col gap-3">
-        {state.formError && (
-          <p role="alert" className="rounded-xl bg-problem-bg px-4 py-3 text-[0.9375rem] font-semibold text-problem">
-            {state.formError}
+        <div className="flex flex-col gap-2">
+          <p className="label">The message donors get</p>
+          <p className="whitespace-pre-line break-words rounded-2xl rounded-tl-sm border border-line bg-[var(--ok-bg)] p-4 text-[0.9375rem]">
+            {preview}
           </p>
-        )}
-        <button type="submit" className="button" disabled={pending}>
-          {pending ? "Saving…" : "Create request"}
-        </button>
-      </div>
+          <p className="hint">Each donor sees their own name and reply link. Nothing is sent until you choose who.</p>
+        </div>
+        <div className="mt-auto flex flex-col gap-3 pt-1">
+          {state.formError && (
+            <p role="alert" className="rounded-xl bg-problem-bg px-4 py-3 text-[0.9375rem] font-semibold text-problem">
+              {state.formError}
+            </p>
+          )}
+          <button type="submit" className="button" disabled={pending}>
+            {pending ? "Saving…" : "Create request"}
+          </button>
+        </div>
+      </section>
     </form>
-  );
-}
-
-function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-5">
-      <h3 className="font-display border-b border-line pb-3 text-[1.0625rem] font-bold tracking-tight">
-        {title}
-        {note && <span className="label-note font-sans text-sm"> ({note})</span>}
-      </h3>
-      {children}
-    </section>
   );
 }
 

@@ -1,15 +1,17 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { AREAS } from "@/lib/areas";
 import { BLOOD_GROUPS } from "@/lib/blood-groups";
-import { computeEligibleFrom, isEligible } from "@/lib/eligibility";
-import { formatDate, formatPhone } from "@/lib/format";
+import { COOLDOWN_MONTHS } from "@/lib/eligibility";
+import { formatPhone } from "@/lib/format";
 import { initialRegisterState, REGISTER_FIELDS, type RegisterField, type RegisterState } from "@/lib/form-state";
 import { normalizeSriLankanPhone } from "@/lib/phone";
-import { parseCalendarDate, validateRegistration } from "@/lib/validation";
+import { MAX_AGE, MIN_AGE, validateRegistration } from "@/lib/validation";
 import { Brand } from "./brand";
-import { DropMark } from "./drop-mark";
+import { DonorCard } from "./donor-card";
 import { Agreement, Field } from "./form-parts";
 import { CheckIcon } from "./icons";
 
@@ -57,8 +59,14 @@ type Props = {
   consentText: React.ReactNode;
 };
 
+/** A fresh form on every new visit, so the next person on a shared phone never sees the last one's answers. */
+export function RegisterExperience(props: Props) {
+  const { bfcacheId } = useRouter();
+  return <Screen key={bfcacheId} {...props} />;
+}
+
 /** The whole public registration screen: brand panel with a live donor card, and the step-by-step form. */
-export function RegisterExperience({ action, healthText, consentText }: Props) {
+function Screen({ action, healthText, consentText }: Props) {
   const [state, formAction, pending] = useActionState(action, initialRegisterState);
   const formRef = useRef<HTMLFormElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -140,15 +148,15 @@ export function RegisterExperience({ action, healthText, consentText }: Props) {
         <div className="px-5 pt-5 sm:px-8 lg:p-0">
           <Brand tone="dark" />
         </div>
-        <div className="px-5 pb-7 pt-6 sm:px-8 sm:pb-9 sm:pt-8 lg:flex lg:flex-1 lg:flex-col lg:justify-center lg:gap-9 lg:p-0">
-          <h1 className="font-display max-w-[15ch] text-balance text-[2.125rem] font-bold leading-[1.04] tracking-[-0.03em] sm:text-[3rem] lg:text-[3.25rem]">
+        <div className="px-5 pb-5 pt-4 sm:px-8 sm:pb-9 sm:pt-8 lg:flex lg:flex-1 lg:flex-col lg:justify-center lg:gap-9 lg:p-0">
+          <h1 className="font-display max-w-[15ch] text-balance text-[1.625rem] font-bold leading-[1.1] tracking-[-0.03em] sm:text-[3rem] lg:text-[3.25rem]">
             Be on the list when Trincomalee needs blood.
           </h1>
-          <p className="mt-3 max-w-[34ch] text-base text-white/80 lg:hidden">
+          <p className="mt-2 max-w-[40ch] text-[0.9375rem] text-white/80 lg:hidden">
             About two minutes. Only approved coordinators can see your details.
           </p>
-          <div className="mt-6 lg:mt-0">
-            <DonorCard data={data} groupLabel={group?.label} />
+          <div className="mt-6 hidden sm:block lg:mt-0">
+            <DonorCard data={data} groupLabel={group?.label} className="shadow-[0_24px_48px_-24px_rgb(0_0_0/0.55)]" />
           </div>
         </div>
         <ul className="hidden flex-col gap-3 lg:flex">
@@ -163,9 +171,9 @@ export function RegisterExperience({ action, healthText, consentText }: Props) {
         </ul>
       </section>
 
-      <main className="px-5 py-8 sm:px-8 lg:px-12 lg:pb-16 lg:pt-[16vh]">
-        <div className="mx-auto w-full max-w-[36rem]">
-          <ol aria-label="Registration progress" className="mb-8 grid grid-cols-4 gap-2">
+      <main className="px-5 py-5 sm:px-8 sm:py-8 lg:px-12 lg:pb-12 lg:pt-[12vh] 2xl:flex 2xl:items-start 2xl:justify-center 2xl:gap-16">
+        <div className="mx-auto w-full max-w-[36rem] 2xl:mx-0">
+          <ol aria-label="Registration progress" className="mb-5 grid grid-cols-4 gap-2 sm:mb-8">
             {STEPS.map((s, i) => {
               const done = i < step;
               const here = i === step;
@@ -202,7 +210,7 @@ export function RegisterExperience({ action, healthText, consentText }: Props) {
             ref={formRef}
             action={formAction}
             noValidate
-            className="flex flex-col gap-8"
+            className="flex flex-col gap-6 sm:gap-8"
             onChange={(e) => {
               const t = e.target as unknown as HTMLInputElement;
               if (!t.name || !(REGISTER_FIELDS as string[]).includes(t.name)) return;
@@ -412,7 +420,42 @@ export function RegisterExperience({ action, healthText, consentText }: Props) {
             </div>
           </form>
         </div>
+        <AboutDonating />
       </main>
+    </div>
+  );
+}
+
+/** What people want to know before giving a phone number: can I, and what happens to me afterwards. */
+function AboutDonating() {
+  return (
+    <div className="mx-auto mt-10 flex w-full max-w-[36rem] flex-col gap-6 border-t border-line pt-6 text-[0.9375rem] sm:mt-14 2xl:mx-0 2xl:mt-0 2xl:max-w-[18rem] 2xl:border-l 2xl:border-t-0 2xl:pl-10 2xl:pt-0">
+      <div className="grid gap-6 sm:grid-cols-2 2xl:grid-cols-1">
+        <section className="flex flex-col gap-2">
+          <h2 className="font-display text-[1.0625rem] font-bold tracking-tight">Who can register</h2>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-muted">
+            <li>
+              Aged {MIN_AGE} to {MAX_AGE}
+            </li>
+            <li>50&nbsp;kg or more, and in good health</li>
+            <li>
+              Gave blood before? We wait {COOLDOWN_MONTHS} months before asking again
+            </li>
+          </ul>
+        </section>
+        <section className="flex flex-col gap-2">
+          <h2 className="font-display text-[1.0625rem] font-bold tracking-tight">What happens next</h2>
+          <ol className="flex list-decimal flex-col gap-1 pl-5 text-muted">
+            <li>You join the donor list. Nothing else is needed today.</li>
+            <li>When your blood group is needed, a coordinator messages you.</li>
+            <li>You answer yes or no. Saying no is fine.</li>
+          </ol>
+        </section>
+      </div>
+      <p className="text-muted">The hospital does its own health check before you give blood.</p>
+      <Link href="/admin" className="link-button w-fit !px-0 font-medium">
+        Coordinator sign in
+      </Link>
     </div>
   );
 }
@@ -443,54 +486,4 @@ function phoneText(raw: string | undefined): string {
   if (!raw?.trim()) return "Not entered";
   const normalised = normalizeSriLankanPhone(raw);
   return normalised ? formatPhone(normalised) : raw.trim();
-}
-
-/**
- * A donor card that fills in as the person answers. It only reflects what they typed;
- * nothing is saved until they register.
- */
-function DonorCard({ data, groupLabel }: { data: Data; groupLabel?: string }) {
-  const name = data.fullName?.trim();
-  const area = data.area;
-
-  let status = "Your card fills in as you answer.";
-  if (groupLabel) {
-    status = "Ready to be called when your group is needed.";
-    const last = parseCalendarDate(data.lastDonationDate);
-    if (last) {
-      const from = computeEligibleFrom(last);
-      if (from && !isEligible(from)) status = `You can donate again from ${formatDate(from)}.`;
-    }
-  }
-
-  return (
-    <div className="rounded-2xl bg-white p-4 text-ink sm:p-5 shadow-[0_24px_48px_-24px_rgb(0_0_0/0.55)]" aria-hidden="true">
-      <div className="flex items-center justify-between text-[0.8125rem] font-semibold text-muted">
-        <span className="flex items-center gap-2">
-          <DropMark size={16} />
-          Donor card
-        </span>
-        <span>Trincomalee</span>
-      </div>
-      <div className="mt-3 flex items-center gap-4 sm:mt-4">
-        <span
-          key={groupLabel ?? "none"}
-          className={`pop grid h-14 w-14 shrink-0 place-items-center rounded-xl font-display text-[1.5rem] sm:h-[4.5rem] sm:w-[4.5rem] sm:rounded-2xl sm:text-[2rem] font-bold tracking-tight ${
-            groupLabel ? "bg-blood-soft text-blood" : "bg-paper text-line-strong"
-          }`}
-        >
-          {groupLabel ?? "?"}
-        </span>
-        <div className="flex min-w-0 flex-col">
-          <span className={`truncate font-display text-xl font-bold ${name ? "" : "text-line-strong"}`}>
-            {name || "Your name"}
-          </span>
-          <span className={`truncate text-[0.9375rem] ${area ? "text-muted" : "text-line-strong"}`}>
-            {area || "Your area"}
-          </span>
-        </div>
-      </div>
-      <p className="mt-4 hidden border-t border-line pt-3 text-sm font-semibold text-muted sm:block">{status}</p>
-    </div>
-  );
 }

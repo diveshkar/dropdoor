@@ -9,7 +9,7 @@ const ITEMS = [
   { href: "/admin/requests", label: "Requests", Icon: ClipboardIcon, active: (p: string) => p.startsWith("/admin/requests") },
 ];
 
-/** Main navigation. A row of tabs on phones, a vertical list in the sidebar on desktop. */
+/** Main navigation: a row of tabs in the top bar. */
 export function AdminNav() {
   return <NavLinks pathname={usePathname()} />;
 }
@@ -17,7 +17,7 @@ export function AdminNav() {
 /** The links themselves. Also shown without a highlight while the current address is still loading. */
 export function NavLinks({ pathname }: { pathname: string }) {
   return (
-    <nav aria-label="Admin" className="flex gap-1 lg:flex-col">
+    <nav aria-label="Admin" className="flex gap-1">
       {ITEMS.map(({ href, label, Icon, active }) => {
         const current = active(pathname);
         return (
@@ -29,7 +29,7 @@ export function NavLinks({ pathname }: { pathname: string }) {
               current ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
             }`}
           >
-            <span className="grid w-5 place-items-center lg:w-[30px]">
+            <span className="grid w-5 place-items-center">
               <Icon size={20} />
             </span>
             {label}

@@ -7,8 +7,25 @@ import { SendIcon } from "./icons";
 
 /**
  * Logs the contact on the server, then opens WhatsApp with the message ready.
- * The new tab is opened straight away (inside the tap) so pop-up blockers allow it, then pointed at WhatsApp.
+ * Call it straight from a click: the new tab is opened before anything is awaited so pop-up blockers allow it,
+ * then pointed at WhatsApp. If the browser still blocks it, `blockedUrl` is returned to show as a link.
  */
+export async function openWhatsApp(
+  requestId: string,
+  donorId: string,
+): Promise<{ ok: true; blockedUrl?: string } | { ok: false; error: string }> {
+  const tab = window.open("about:blank", "_blank");
+  const result = await contactDonor(requestId, donorId);
+  if (!result.ok) {
+    tab?.close();
+    return result;
+  }
+  if (!tab) return { ok: true, blockedUrl: result.url };
+  tab.opener = null;
+  tab.location.href = result.url;
+  return { ok: true };
+}
+
 export function SendButton({
   requestId,
   donorId,
@@ -25,23 +42,15 @@ export function SendButton({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [blockedUrl, setBlockedUrl] = useState<string | null>(null);
 
   function send() {
     setError(null);
-    const tab = window.open("about:blank", "_blank");
+    setBlockedUrl(null);
     startTransition(async () => {
-      const result = await contactDonor(requestId, donorId);
-      if (result.ok) {
-        if (tab) {
-          tab.opener = null;
-          tab.location.href = result.url;
-        } else {
-          window.location.href = result.url;
-        }
-      } else {
-        tab?.close();
-        setError(result.error);
-      }
+      const result = await openWhatsApp(requestId, donorId);
+      if (!result.ok) setError(result.error);
+      else setBlockedUrl(result.blockedUrl ?? null);
       router.refresh();
     });
   }
@@ -52,12 +61,17 @@ export function SendButton({
         type="button"
         onClick={send}
         disabled={pending}
-        className={primary ? "button button-small" : "link-button"}
+        className={primary ? "button button-quiet button-small" : "link-button"}
         aria-label={`${label}: ${name}`}
       >
         {primary && <SendIcon size={16} />}
         {pending ? "Opening…" : label}
       </button>
+      {blockedUrl && (
+        <a href={blockedUrl} target="_blank" rel="noreferrer" className="link-button">
+          Your browser blocked the tab. Open WhatsApp
+        </a>
+      )}
       {error && (
         <p role="alert" className="error">
           {error}

@@ -2,7 +2,7 @@ import { getDb } from "./db";
 
 type Details = Record<string, string | number | boolean | null>;
 
-/** Append-only record of who did what. Actions: LOGIN, LOGIN_FAILED, VIEW_DONOR_LIST, ADD_DONOR, RECORD_DONATION. */
+/** Append-only record of who did what. Actions include LOGIN, VIEW_DONOR_LIST, ADD_DONOR, EDIT_DONOR, DELETE_DONORS, RECORD_DONATION. */
 export async function audit(coordinatorId: string | null, action: string, details?: Details): Promise<void> {
   try {
     await getDb().auditLog.create({ data: { coordinatorId, action, details: details ?? undefined } });

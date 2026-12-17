@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { setAvailability } from "@/app/admin/actions";
 import { AdminShell } from "@/components/admin-shell";
 import { DonorFilters } from "@/components/donor-filters";
-import { DownloadIcon, PlusIcon } from "@/components/icons";
+import { DonorList } from "@/components/donor-list";
+import { PlusIcon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
-import { RecordDonationButton } from "@/components/record-donation-button";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
 import { BLOOD_GROUPS } from "@/lib/blood-groups";
@@ -17,8 +16,11 @@ import { formatDateShort, formatPhone } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Donors" };
 
-/** Desktop table columns: name and phone, group, area, status, actions. Shared by the header and every row. */
-const COLUMNS = "xl:grid xl:grid-cols-[minmax(0,2fr)_3.5rem_minmax(0,1.4fr)_10rem_19.5rem] xl:items-center xl:gap-4";
+const NOTICES: Record<string, string> = {
+  added: "Donor added.",
+  saved: "Changes saved.",
+  deleted: "Donor deleted.",
+};
 
 export default function Page({ searchParams }: PageProps<"/admin">) {
   return (
@@ -41,30 +43,40 @@ export default function Page({ searchParams }: PageProps<"/admin">) {
 
 async function Dashboard({ searchParams }: { searchParams: PageProps<"/admin">["searchParams"] }) {
   const admin = await requireAdmin();
-  const filters = parseFilters(await searchParams);
+  const params = await searchParams;
+  const filters = parseFilters(params);
+  const notice = typeof params.notice === "string" ? NOTICES[params.notice] : undefined;
   const today = todayInColombo();
   const db = getDb();
 
-  const [totals, readyCounts, matching, donors] = await Promise.all([
+  const [totals, readyCounts, matching, openRequests] = await Promise.all([
     db.donor.groupBy({ by: ["bloodGroup"], _count: { _all: true } }),
     db.donor.groupBy({ by: ["bloodGroup"], where: readyWhere(today), _count: { _all: true } }),
     db.donor.count({ where: buildWhere(filters, today) }),
-    db.donor.findMany({
-      where: buildWhere(filters, today),
-      orderBy: [{ fullName: "asc" }, { id: "asc" }],
-      skip: (filters.page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      select: {
-        id: true,
-        fullName: true,
-        phone: true,
-        bloodGroup: true,
-        eligibleFrom: true,
-        isAvailable: true,
-        area: { select: { name: true } },
-      },
+    db.bloodRequest.findMany({
+      where: { status: "OPEN" },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: { id: true, bloodGroup: true, unitsNeeded: true, hospitalOrLocation: true },
     }),
   ]);
+  // A page number past the end (after deleting, or an old bookmark) shows the last page, not an empty one.
+  filters.page = Math.min(filters.page, Math.max(1, Math.ceil(matching / PAGE_SIZE)));
+  const donors = await db.donor.findMany({
+    where: buildWhere(filters, today),
+    orderBy: [{ fullName: "asc" }, { id: "asc" }],
+    skip: (filters.page - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      bloodGroup: true,
+      eligibleFrom: true,
+      isAvailable: true,
+      area: { select: { name: true } },
+    },
+  });
 
   await audit(admin.id, "VIEW_DONOR_LIST", {
     group: filters.group ?? null,
@@ -84,14 +96,19 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/admin">["
   const last = Math.min(filters.page * PAGE_SIZE, matching);
 
   return (
-    <div className="flex flex-col gap-9">
+    <div className="flex flex-col gap-6 lg:gap-8">
+      {notice && (
+        <p role="status" className="rounded-xl bg-[var(--ok-bg)] px-4 py-3 text-[0.9375rem] font-semibold text-[var(--ok-ink)]">
+          {notice}
+        </p>
+      )}
       <section aria-labelledby="ready-heading" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <h2 id="ready-heading" className="font-display text-lg font-bold tracking-tight">
             Ready to donate now
           </h2>
           <p className="text-[0.9375rem] text-muted">
-            {readyNow} of {registered} registered. Tap a blood group to filter the list.
+            {readyNow} of {registered} registered. The level shows how much of each group is ready. Tap one to filter.
           </p>
         </div>
         <div className="ledger">
@@ -107,87 +124,49 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/admin">["
                 aria-current={selected ? "true" : undefined}
                 aria-label={`${g.label}: ${ready} ready of ${total}`}
               >
-                <span className="ledger-group">{g.label}</span>
-                <span className="ledger-ready">{ready}</span>
-                <span className="ledger-sub">of {total}</span>
+                <span className="ledger-tube" aria-hidden="true">
+                  <span style={{ height: `${total ? Math.round((ready / total) * 100) : 0}%` }} />
+                </span>
+                <span className="flex flex-col">
+                  <span className="ledger-group">{g.label}</span>
+                  <span className="ledger-ready">{ready}</span>
+                  <span className="ledger-sub">of {total}</span>
+                </span>
               </Link>
             );
           })}
         </div>
       </section>
 
-      <section aria-label="Donor list" className="card overflow-hidden">
+      <section aria-label="Donor list" className="card overflow-clip">
         <div className="border-b border-line p-4 sm:p-5">
-          <DonorFilters filters={filters} />
+          <DonorFilters key={dashboardHref({ ...filters, page: 1 })} filters={filters} />
         </div>
 
         {matching === 0 ? (
           <EmptyState anyDonors={registered > 0} filtered={filtered} />
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line bg-paper/60 px-4 py-2.5 sm:px-5">
-              <p className="text-sm font-semibold">
-                {matching} {matching === 1 ? "donor" : "donors"}
-                {filtered && (
-                  <Link href="/admin" className="ml-3 font-semibold text-muted underline underline-offset-4 hover:text-ink">
-                    Clear filters
-                  </Link>
-                )}
-              </p>
-              <a
-                href={dashboardHref(filters).replace("/admin", "/admin/export")}
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
-              >
-                <DownloadIcon size={16} />
-                Download CSV
-              </a>
-            </div>
-
-            <ul>
-              <li
-                aria-hidden="true"
-                className={`hidden border-b border-line px-5 py-2.5 text-[0.8125rem] font-semibold text-muted ${COLUMNS}`}
-              >
-                <span>Name</span>
-                <span>Group</span>
-                <span>Area</span>
-                <span>Status</span>
-                <span>Actions</span>
-              </li>
-              {donors.map((d) => {
-                const eligible = isEligible(d.eligibleFrom, today);
-                const group = BLOOD_GROUPS.find((g) => g.value === d.bloodGroup)?.label ?? "";
-                return (
-                  <li
-                    key={d.id}
-                    className={`flex flex-col gap-2.5 border-b border-line px-4 py-4 last:border-b-0 sm:px-5 md:grid md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] md:items-center md:gap-5 ${COLUMNS}`}
-                  >
-                    <div className="flex items-start justify-between gap-3 xl:block">
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold">{d.fullName}</p>
-                        <a href={`tel:${d.phone}`} className="text-[0.9375rem] text-muted underline-offset-4 hover:underline">
-                          {formatPhone(d.phone)}
-                        </a>
-                      </div>
-                      <span className="font-display text-xl font-bold text-blood xl:hidden">{group}</span>
-                    </div>
-                    <span className="font-display hidden text-xl font-bold text-blood xl:block">{group}</span>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 md:flex-col md:items-start xl:contents">
-                      <span className="text-[0.9375rem] text-muted">{d.area.name}</span>
-                      <StatusPill eligible={eligible} eligibleFrom={d.eligibleFrom} available={d.isAvailable} />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 md:grid md:grid-cols-[9.75rem_auto] md:gap-x-3 xl:grid-cols-[9.75rem_minmax(0,1fr)]">
-                      {eligible ? <RecordDonationButton donorId={d.id} name={d.fullName} /> : <span className="hidden md:block" />}
-                      <form action={setAvailability.bind(null, d.id, !d.isAvailable)}>
-                        <button type="submit" className="link-button whitespace-nowrap">
-                          {d.isAvailable ? "Mark unavailable" : "Mark available"}
-                        </button>
-                      </form>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <DonorList
+              key={dashboardHref(filters)}
+              matching={matching}
+              filtered={filtered}
+              csvHref={dashboardHref(filters).replace("/admin", "/admin/export")}
+              openRequests={openRequests.map((r) => ({
+                id: r.id,
+                label: `${groupLabel(r.bloodGroup)}, ${r.unitsNeeded} ${r.unitsNeeded === 1 ? "unit" : "units"}, ${r.hospitalOrLocation}`,
+              }))}
+              rows={donors.map((d) => ({
+                id: d.id,
+                name: d.fullName,
+                phone: d.phone,
+                phoneText: formatPhone(d.phone),
+                group: groupLabel(d.bloodGroup),
+                area: d.area.name,
+                readyFrom: isEligible(d.eligibleFrom, today) ? null : formatDateShort(d.eligibleFrom!),
+                available: d.isAvailable,
+              }))}
+            />
 
             {matching > PAGE_SIZE && (
               <nav
@@ -218,20 +197,8 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/admin">["
   );
 }
 
-function StatusPill({
-  eligible,
-  eligibleFrom,
-  available,
-}: {
-  eligible: boolean;
-  eligibleFrom: Date | null;
-  available: boolean;
-}) {
-  if (!eligible && eligibleFrom) {
-    return <span className="pill pill-wait">Ready from {formatDateShort(eligibleFrom)}</span>;
-  }
-  if (!available) return <span className="pill pill-off">Unavailable</span>;
-  return <span className="pill pill-ok">Ready now</span>;
+function groupLabel(value: string): string {
+  return BLOOD_GROUPS.find((g) => g.value === value)?.label ?? "";
 }
 
 function EmptyState({ anyDonors, filtered }: { anyDonors: boolean; filtered: boolean }) {

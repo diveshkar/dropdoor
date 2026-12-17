@@ -21,7 +21,7 @@ export function RecordDonationButton({ donorId, name }: { donorId: string; name:
     return (
       <button
         type="button"
-        className="button button-small"
+        className="button button-quiet button-small whitespace-nowrap"
         onClick={() => setConfirming(true)}
         aria-label={`Record donation for ${name}`}
       >

@@ -44,6 +44,8 @@ export function ageOn(dateOfBirth: Date, today: Date): number {
 export function validateRegistration(
   input: RegistrationInput,
   today: Date = todayInColombo(),
+  /** Editing someone already on the list: the upper age limit is for new donors only. */
+  { existingDonor = false }: { existingDonor?: boolean } = {},
 ): ValidationResult {
   const errors: Partial<Record<RegisterField, string>> = {};
 
@@ -70,7 +72,7 @@ export function validateRegistration(
     } else {
       const age = ageOn(dateOfBirth, today);
       if (age < MIN_AGE) errors.dateOfBirth = `You need to be at least ${MIN_AGE} to donate.`;
-      else if (age > MAX_AGE) errors.dateOfBirth = `New donors need to be ${MAX_AGE} or younger.`;
+      else if (age > MAX_AGE && !existingDonor) errors.dateOfBirth = `New donors need to be ${MAX_AGE} or younger.`;
     }
   }
 

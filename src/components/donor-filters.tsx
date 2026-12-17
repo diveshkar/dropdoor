@@ -12,10 +12,10 @@ export function DonorFilters({ filters }: { filters: DashboardFilters }) {
   const submit = () => formRef.current?.requestSubmit();
 
   return (
-    <Form ref={formRef} action="/admin" className="grid gap-3 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+    <Form ref={formRef} action="/admin" className="grid grid-cols-2 gap-3 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
       {filters.group && <input type="hidden" name="group" value={filters.group} />}
 
-      <div className="relative">
+      <div className="relative col-span-2 md:col-span-1">
         <label htmlFor="q" className="sr-only">
           Search by name or phone number
         </label>
@@ -57,7 +57,7 @@ export function DonorFilters({ filters }: { filters: DashboardFilters }) {
         </select>
       </div>
 
-      <button type="submit" className="button button-small" style={{ minHeight: "3rem" }}>
+      <button type="submit" className="button button-small max-md:!hidden" style={{ minHeight: "3rem" }}>
         Search
       </button>
     </Form>

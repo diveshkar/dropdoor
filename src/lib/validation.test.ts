@@ -72,3 +72,18 @@ test("unknown area or blood group is rejected", () => {
     assert.ok(r.errors.bloodGroup);
   }
 });
+
+test("the upper age limit applies to new donors, not to edits of people already on the list", () => {
+  const form = {
+    fullName: "Older Donor",
+    phone: "077 123 4567",
+    bloodGroup: "O_POS",
+    area: "Kinniya",
+    dateOfBirth: "1950-01-01",
+    healthDeclared: "on",
+    consent: "on",
+  };
+  const today = new Date("2026-12-17T00:00:00.000Z");
+  assert.equal(validateRegistration(form, today).ok, false);
+  assert.equal(validateRegistration(form, today, { existingDonor: true }).ok, true);
+});

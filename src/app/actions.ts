@@ -21,12 +21,14 @@ export async function registerDonor(_prev: RegisterState, formData: FormData): P
   // Hidden field real people never see; bots tend to fill it in.
   if (formData.get("company")) return { errors: {}, values };
 
-  if (tooManyAttempts(await clientIp())) {
-    return { errors: {}, values, formError: "Too many attempts from this connection. Please try again in an hour." };
-  }
-
   const result = validateRegistration(values);
   if (!result.ok) return { errors: result.errors, values };
+
+  // Only complete forms count, so fixing a typo never locks anyone out. The limit is generous because many
+  // people can share one address: a camp Wi-Fi, or a mobile network.
+  if (tooManyAttempts(`register:${await clientIp()}`, 30)) {
+    return { errors: {}, values, formError: "Too many registrations from this connection. Please try again in an hour." };
+  }
 
   let manageToken: string;
   try {
