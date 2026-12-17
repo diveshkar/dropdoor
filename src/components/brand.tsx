@@ -6,7 +6,7 @@ export function Brand({ tone = "light", href = "/" }: { tone?: "light" | "dark";
   const dark = tone === "dark";
   return (
     <Link href={href} className="inline-flex items-center gap-3 rounded-lg">
-      <DropMark size={30} className={dark ? "text-[#ff6b7e]" : "text-blood"} />
+      <DropMark size={36} className={dark ? "text-[#ff6b7e]" : "text-blood"} />
       <span className="flex flex-col leading-tight">
         <span className={`font-display text-[1.0625rem] font-bold tracking-tight ${dark ? "text-white" : "text-ink"}`}>
           Trincomalee
